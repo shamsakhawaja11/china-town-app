@@ -37,10 +37,11 @@ import {
     Skeleton,
     Stars,
     Txt,
+    Lantern,
 } from '../../components/ui';
 import { CartBar } from '../../components/CartBar';
 
-const HERO = 270;
+const HERO = 250;
 const GRID_GAP = 10;
 
 function fmtClock(t) {
@@ -288,7 +289,8 @@ export function HomeScreen() {
                         </LinearGradient>
                     )}
                     <LinearGradient
-                        colors={['rgba(0,0,0,0.35)', 'transparent', 'transparent']}
+                        colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)']}
+                        locations={[0, 0.35, 1]}
                         style={StyleSheet.absoluteFill}
                     />
                 </Animated.View>
@@ -303,15 +305,21 @@ export function HomeScreen() {
                     ) : r ? (
                         <View style={{ gap: 14 }}>
                             <View style={styles.titleRow}>
-                                <Animated.View entering={ZoomIn.delay(80).springify().damping(12)}>
-                                    <LinearGradient colors={['#E8503F', colors.primaryDark]} style={[styles.logo, shadow(2)]}>
-                                        <Icon name="noodles" size={28} color={colors.white} />
+                                <Animated.View entering={ZoomIn.delay(80).springify().damping(14)}>
+                                    <LinearGradient colors={['#E6403A', colors.primary]} style={[styles.logo, shadow(2)]}>
+                                        <Lantern size={36} />
                                     </LinearGradient>
                                 </Animated.View>
                                 <Animated.View entering={FadeInRight.delay(120).springify()} style={{ flex: 1 }}>
                                     <Txt
                                         numberOfLines={1}
-                                        style={{ fontFamily: fonts.display, fontWeight: '700', fontSize: 30, lineHeight: 38, color: colors.text }}
+                                        style={{
+                                            fontFamily: fonts.bold,
+                                            fontWeight: '800',
+                                            fontSize: 27,
+                                            lineHeight: 34,
+                                            color: colors.text,
+                                        }}
                                     >
                                         {r.name ?? 'Chinatown'}
                                     </Txt>
@@ -340,7 +348,7 @@ export function HomeScreen() {
                                 </PressableScale>
                             </Animated.View>
 
-                            <View style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 12 }}>
+                            <View style={{ flexDirection: 'row', gap: 14, paddingHorizontal: 28 }}>
                                 <InfoTile
                                     index={0}
                                     title={open.open ? 'Open now' : 'Closed'}
@@ -403,7 +411,7 @@ export function HomeScreen() {
                                 onPress={() => nav.navigate('OrderTracking', { id: activeOrder.id })}
                                 style={[styles.liveOrder, shadow(2)]}
                             >
-                                <LinearGradient colors={[colors.dark, '#3B1712']} style={StyleSheet.absoluteFill} />
+                                <LinearGradient colors={['#4A1A12', '#2A100C']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
                                 <View style={styles.liveIcon}>
                                     <Icon name={orderStatus[activeOrder.status]?.icon ?? 'receipt'} size={24} color={colors.gold} />
                                 </View>
@@ -435,7 +443,7 @@ export function HomeScreen() {
                                     alignItems: 'center',
                                     gap: 12,
                                     backgroundColor: colors.goldSoft,
-                                    borderColor: '#F3DDB0',
+                                    borderColor: 'rgba(216,178,110,0.3)',
                                 }}
                             >
                                 <Icon name="star-face" size={32} color={colors.gold} />
@@ -536,7 +544,7 @@ export function HomeScreen() {
                 <Animated.View entering={ZoomIn.delay(500).springify().damping(13)} style={[styles.fabWrap, fabStyle]}>
                     <PressableScale haptic onPress={() => nav.navigate('RestaurantReviews')} style={[styles.fab, shadow(3)]}>
                         <View style={styles.fabIcon}>
-                            <Icon name="message-star-outline" size={20} color={colors.primary} />
+                            <Icon name="message-star-outline" size={20} color={colors.gold} />
                         </View>
                         <View>
                             <Txt variant="bodyMedium" style={{ fontWeight: '700' }}>
@@ -557,16 +565,24 @@ export function HomeScreen() {
 
 const styles = StyleSheet.create({
     content: {
-        marginTop: -26,
+        marginTop: -22,
         backgroundColor: colors.bg,
-        borderTopLeftRadius: 28,
-        borderTopRightRadius: 28,
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
         padding: 20,
-        paddingTop: 22,
-        gap: 22,
+        paddingTop: 0,
+        gap: 24,
     },
-    titleRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    logo: { width: 54, height: 54, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+    titleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginTop: -26 },
+    logo: {
+        width: 56,
+        height: 56,
+        borderRadius: 16,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 3,
+        borderColor: colors.bg,
+    },
     ratingPill: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -575,6 +591,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: 12,
         height: 36,
         borderRadius: radius.pill,
+        marginBottom: 6,
     },
     addressRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     mapLink: { flexDirection: 'row', alignItems: 'center', gap: 4 },
@@ -593,18 +610,22 @@ const styles = StyleSheet.create({
         padding: 10,
         justifyContent: 'space-between',
         backgroundColor: colors.surfaceAlt,
+        borderWidth: 1,
+        borderColor: 'rgba(216,178,110,0.25)',
     },
     quickBadge: {
         width: 30,
         height: 30,
         borderRadius: 10,
         backgroundColor: 'rgba(255,255,255,0.92)',
+        borderWidth: 1,
+        borderColor: 'rgba(194,144,56,0.5)',
         alignItems: 'center',
         justifyContent: 'center',
     },
     quickWatermark: { position: 'absolute', right: -8, top: 18 },
     grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GRID_GAP, rowGap: 16 },
-    dishImg: { borderRadius: 16, backgroundColor: colors.surface },
+    dishImg: { borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
     dishRating: {
         position: 'absolute',
         top: 6,
@@ -618,7 +639,15 @@ const styles = StyleSheet.create({
         borderRadius: radius.pill,
     },
     cat: { width: 92, alignItems: 'center', gap: 8 },
-    catPhoto: { width: 92, height: 92, borderRadius: 24, overflow: 'hidden', backgroundColor: colors.surfaceAlt },
+    catPhoto: {
+        width: 84,
+        height: 84,
+        borderRadius: 42,
+        overflow: 'hidden',
+        backgroundColor: colors.surfaceAlt,
+        borderWidth: 2,
+        borderColor: 'rgba(216,178,110,0.55)',
+    },
     catCenter: { alignItems: 'center', justifyContent: 'center' },
     topBar: {
         position: 'absolute',
@@ -630,8 +659,17 @@ const styles = StyleSheet.create({
         paddingHorizontal: 16,
         paddingBottom: 10,
     },
-    glassBtn: { borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.92)' },
-    liveOrder: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: radius.xl, overflow: 'hidden' },
+    glassBtn: { borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.94)' },
+    liveOrder: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        padding: 14,
+        borderRadius: radius.xl,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: 'rgba(216,178,110,0.35)',
+    },
     liveIcon: {
         width: 48,
         height: 48,
@@ -645,19 +683,19 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 10,
-        backgroundColor: colors.surface,
+        backgroundColor: colors.surfaceHigh,
         paddingLeft: 8,
         paddingRight: 18,
         height: 56,
         borderRadius: radius.xl,
         borderWidth: 1,
-        borderColor: colors.border,
+        borderColor: 'rgba(216,178,110,0.4)',
     },
     fabIcon: {
         width: 40,
         height: 40,
         borderRadius: 14,
-        backgroundColor: colors.primaryLight,
+        backgroundColor: colors.goldSoft,
         alignItems: 'center',
         justifyContent: 'center',
     },
