@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { FlatList, Image, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Image, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
@@ -15,34 +15,21 @@ import Animated, {
     useAnimatedStyle,
     useSharedValue,
     withSpring,
+    withTiming,
 } from 'react-native-reanimated';
 import { menuApi, notificationsApi, ordersApi, restaurantApi, reviewsApi } from '../../api/endpoints';
 import { assetUri } from '../../api/client';
 import { colors, fonts, radius, shadow } from '../../theme';
 import { ago, compact, money, openState } from '../../utils/format';
-import { dishVisual } from '../../utils/dishVisual';
 import { orderStatus } from '../../utils/status';
 import { useCart } from '../../hooks/useCart';
-import {
-    Appear,
-    Card,
-    DishImage,
-    EmptyState,
-    Icon,
-    IconButton,
-    Pill,
-    PressableScale,
-    PulseDot,
-    SectionTitle,
-    Skeleton,
-    Stars,
-    Txt,
-    Lantern,
-} from '../../components/ui';
+import { Appear, EmptyState, Icon, IconButton, PressableScale, PulseDot, Skeleton, Stars, Txt, Lantern } from '../../components/ui';
 import { CartBar } from '../../components/CartBar';
+import { DishCard } from '../../components/DishCard';
 
-const HERO = 250;
-const GRID_GAP = 10;
+const HERO = 300;
+const GAP = 12;
+const POPULAR = 'popular';
 
 function fmtClock(t) {
     if (!t) return '';
@@ -50,109 +37,91 @@ function fmtClock(t) {
     return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
 }
 
-function InfoTile({ title, sub, color, index, onPress }) {
+function GlassButton({ icon, onPress, badge }) {
     return (
-        <Animated.View entering={FadeInDown.delay(220 + index * 70).springify().damping(15)} style={{ flex: 1 }}>
-            <PressableScale haptic onPress={onPress} disabled={!onPress} style={[styles.infoTile, shadow(1)]}>
-                <Txt variant="bodyMedium" color={color ?? colors.text} style={{ fontWeight: '700' }} numberOfLines={1}>
+        <PressableScale haptic onPress={onPress} scaleTo={0.9} style={[styles.glass, shadow(1)]}>
+            <Icon name={icon} size={21} color={colors.text} />
+            {badge ? (
+                <View style={styles.glassBadge}>
+                    <Txt variant="tiny" color={colors.white} style={{ fontWeight: '800', fontSize: 9.5 }}>
+                        {badge > 9 ? '9+' : badge}
+                    </Txt>
+                </View>
+            ) : null}
+        </PressableScale>
+    );
+}
+
+function InfoCell({ icon, title, sub, color, onPress, last }) {
+    return (
+        <PressableScale onPress={onPress} disabled={!onPress} scaleTo={0.96} style={[styles.infoCell, !last && styles.infoDivider]}>
+            <View style={[styles.infoIcon, { backgroundColor: `${color}1A` }]}>
+                <Icon name={icon} size={17} color={color} />
+            </View>
+            <View style={{ flex: 1 }}>
+                <Txt variant="smallMedium" color={colors.text} numberOfLines={1} style={{ fontWeight: '800' }}>
                     {title}
                 </Txt>
                 <Txt variant="tiny" numberOfLines={1}>
                     {sub}
                 </Txt>
-            </PressableScale>
-        </Animated.View>
+            </View>
+        </PressableScale>
     );
 }
 
-function QuickTile({ item, index }) {
+function OfferCard({ item, index }) {
     const [failed, setFailed] = useState(false);
     const photo = assetUri(item.photo);
     return (
-        <Animated.View entering={FadeInDown.delay(260 + index * 70).springify().damping(15)} style={{ flex: 1 }}>
-            <PressableScale haptic onPress={item.onPress} scaleTo={0.95} style={[styles.quick, shadow(2)]}>
-                {photo && !failed ? (
-                    <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setFailed(true)} />
-                ) : (
-                    <LinearGradient colors={item.colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill}>
-                        <Icon name={item.icon} size={64} color="rgba(255,255,255,0.18)" style={styles.quickWatermark} />
-                    </LinearGradient>
-                )}
-                <LinearGradient
-                    colors={['transparent', 'rgba(20,6,4,0.35)', 'rgba(20,6,4,0.88)']}
-                    locations={[0.25, 0.55, 1]}
-                    style={StyleSheet.absoluteFill}
-                />
-                <View style={styles.quickBadge}>
-                    <Icon name={item.icon} size={15} color={colors.primary} />
-                </View>
-                <View style={{ gap: 1 }}>
-                    <Txt variant="bodyMedium" color={colors.white} style={{ fontWeight: '700' }} numberOfLines={1}>
-                        {item.label}
-                    </Txt>
-                    <Txt variant="tiny" color="#F1D9D0" numberOfLines={1}>
-                        {item.sub}
-                    </Txt>
-                </View>
-            </PressableScale>
-        </Animated.View>
-    );
-}
-
-const categorySlug = (name) =>
-    String(name ?? '')
-        .toLowerCase()
-        .replace(/&/g, ' ')
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '');
-
-function CategoryTile({ item, index, onPress }) {
-    const [failed, setFailed] = useState(false);
-    const v = dishVisual(item.name);
-    const photo = assetUri(`/uploads/category-${categorySlug(item.name)}.jpg`);
-    return (
-        <Animated.View entering={FadeInRight.delay(index * 60).springify()}>
-            <PressableScale haptic onPress={onPress} scaleTo={0.94} style={styles.cat}>
-                <View style={[styles.catPhoto, shadow(1)]}>
-                    {!failed ? (
+        <Animated.View entering={FadeInRight.delay(200 + index * 80).springify().damping(15)}>
+            <PressableScale haptic onPress={item.onPress} scaleTo={0.96} style={[styles.offer, { backgroundColor: item.tint }, shadow(1)]}>
+                <View style={styles.offerThumb}>
+                    {photo && !failed ? (
                         <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} resizeMode="cover" onError={() => setFailed(true)} />
                     ) : (
-                        <LinearGradient colors={v.colors} style={[StyleSheet.absoluteFill, styles.catCenter]}>
-                            <Icon name={v.icon} size={30} color={colors.white} />
+                        <LinearGradient colors={item.colors} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[StyleSheet.absoluteFill, styles.center]}>
+                            <Icon name={item.icon} size={26} color={colors.white} />
                         </LinearGradient>
                     )}
                 </View>
-                <Txt variant="smallMedium" color={colors.text} center numberOfLines={1} style={{ fontWeight: '700' }}>
-                    {item.name}
-                </Txt>
+                <View style={{ flex: 1, gap: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                        <Icon name={item.icon} size={15} color={item.accent} />
+                        <Txt variant="bodyMedium" style={{ fontWeight: '800' }} numberOfLines={1}>
+                            {item.label}
+                        </Txt>
+                    </View>
+                    <Txt variant="tiny" numberOfLines={2}>
+                        {item.sub}
+                    </Txt>
+                </View>
+                <View style={[styles.offerGo, { backgroundColor: item.accent }]}>
+                    <Icon name="arrow-right" size={16} color={colors.white} />
+                </View>
             </PressableScale>
         </Animated.View>
     );
 }
 
-function PopularDish({ item, size, index, onPress }) {
+function Tab({ label, active, onPress }) {
+    const bar = useSharedValue(active ? 1 : 0);
+    React.useEffect(() => {
+        bar.value = withTiming(active ? 1 : 0, { duration: 260 });
+    }, [active, bar]);
+    const barStyle = useAnimatedStyle(() => ({ opacity: bar.value, transform: [{ scaleX: 0.3 + bar.value * 0.7 }] }));
     return (
-        <Animated.View entering={FadeInDown.delay(80 + index * 60).springify().damping(15)} style={{ width: size }}>
-            <PressableScale onPress={onPress} scaleTo={0.95} style={{ gap: 6 }}>
-                <View style={[styles.dishImg, shadow(1)]}>
-                    <DishImage uri={item.image_url} category={item.category?.name} size={size} radius={16} />
-                    {Number(item.avg_rating) > 0 ? (
-                        <View style={styles.dishRating}>
-                            <Icon name="star" size={10} color={colors.gold} />
-                            <Txt variant="tiny" color={colors.white}>
-                                {Number(item.avg_rating).toFixed(1)}
-                            </Txt>
-                        </View>
-                    ) : null}
-                </View>
-                <Txt variant="smallMedium" color={colors.text} style={{ fontWeight: '700' }} numberOfLines={1}>
-                    {item.name}
-                </Txt>
-                <Txt variant="smallMedium" color={colors.primary} style={{ fontWeight: '700', marginTop: -4 }}>
-                    {money(item.price)}
-                </Txt>
-            </PressableScale>
-        </Animated.View>
+        <PressableScale haptic onPress={onPress} scaleTo={0.94} style={styles.tab}>
+            <Txt
+                variant="bodyMedium"
+                color={active ? colors.primary : colors.textMuted}
+                style={{ fontWeight: active ? '800' : '600' }}
+                numberOfLines={1}
+            >
+                {label}
+            </Txt>
+            <Animated.View style={[styles.tabBar, barStyle]} />
+        </PressableScale>
     );
 }
 
@@ -160,13 +129,19 @@ export function HomeScreen() {
     const nav = useNavigation();
     const insets = useSafeAreaInsets();
     const { width } = useWindowDimensions();
-    const { cart } = useCart();
+    const { cart, add, setQty, remove, qtyOf, lineOf } = useCart();
+    const [tab, setTab] = useState(POPULAR);
     const restaurant = useQuery({ queryKey: ['restaurant'], queryFn: restaurantApi.get });
     const tables = useQuery({ queryKey: ['tables', 'live'], queryFn: restaurantApi.liveTables, refetchInterval: 30000 });
     const categories = useQuery({ queryKey: ['categories'], queryFn: menuApi.categories });
     const popular = useQuery({
         queryKey: ['menu', 'popular'],
-        queryFn: () => menuApi.items({ sortBy: 'rating', order: 'desc', limit: 10 }),
+        queryFn: () => menuApi.items({ sortBy: 'rating', order: 'desc', limit: 8 }),
+    });
+    const byCategory = useQuery({
+        queryKey: ['menu', 'home-category', tab],
+        queryFn: () => menuApi.items({ categoryId: tab, limit: 8 }),
+        enabled: tab !== POPULAR,
     });
     const reviews = useQuery({
         queryKey: ['reviews', 'restaurant', 'home'],
@@ -182,15 +157,16 @@ export function HomeScreen() {
     });
     const heroStyle = useAnimatedStyle(() => ({
         transform: [
-            { translateY: interpolate(scrollY.value, [-100, 0, HERO], [-50, 0, HERO * 0.45], Extrapolation.CLAMP) },
-            { scale: interpolate(scrollY.value, [-150, 0], [1.35, 1], Extrapolation.CLAMP) },
+            { translateY: interpolate(scrollY.value, [-120, 0, HERO], [-60, 0, HERO * 0.5], Extrapolation.CLAMP) },
+            { scale: interpolate(scrollY.value, [-160, 0], [1.4, 1], Extrapolation.CLAMP) },
         ],
     }));
-    const barStyle = useAnimatedStyle(() => ({
-        opacity: interpolate(scrollY.value, [HERO - 120, HERO - 60], [0, 1], Extrapolation.CLAMP),
+    const heroTextStyle = useAnimatedStyle(() => ({
+        opacity: interpolate(scrollY.value, [0, HERO * 0.45], [1, 0], Extrapolation.CLAMP),
+        transform: [{ translateY: interpolate(scrollY.value, [0, HERO * 0.45], [0, -18], Extrapolation.CLAMP) }],
     }));
-    const glassStyle = useAnimatedStyle(() => ({
-        opacity: interpolate(scrollY.value, [HERO - 120, HERO - 60], [1, 0], Extrapolation.CLAMP),
+    const barStyle = useAnimatedStyle(() => ({
+        opacity: interpolate(scrollY.value, [HERO - 140, HERO - 70], [0, 1], Extrapolation.CLAMP),
     }));
 
     const r = restaurant.data;
@@ -198,8 +174,11 @@ export function HomeScreen() {
     const tableList = tables.data?.tables ?? [];
     const freeTables = tableList.filter((t) => t.isAvailable).length;
     const cartCount = cart?.itemCount ?? 0;
-    const tileSize = (width - 40 - GRID_GAP * 2) / 3;
-    const dishes = (popular.data?.items ?? []).slice(0, 6);
+    const cardW = (width - 40 - GAP) / 2;
+    const current = tab === POPULAR ? popular : byCategory;
+    const dishes = (current.data?.items ?? []).slice(0, 8);
+    const tabs = useMemo(() => [{ id: POPULAR, name: 'Popular' }, ...(categories.data ?? [])], [categories.data]);
+    const tabName = tabs.find((t) => t.id === tab)?.name ?? 'Popular';
 
     const refreshing = restaurant.isRefetching || popular.isRefetching;
     const refresh = () => {
@@ -207,35 +186,48 @@ export function HomeScreen() {
         tables.refetch();
         categories.refetch();
         popular.refetch();
+        if (tab !== POPULAR) byCategory.refetch();
         reviews.refetch();
         active.refetch();
         pending.refetch();
     };
+    const changeQty = (menuItemId, qty) => {
+        const line = lineOf(menuItemId);
+        if (!line) return;
+        if (qty <= 0) remove.mutate(line.id);
+        else setQty.mutate({ lineId: line.id, quantity: qty });
+    };
     const activeOrder = active.data?.items[0];
     const toReview = pending.data?.[0];
-    const quick = [
+    const offers = [
         {
             icon: 'silverware-fork-knife',
             label: 'Dine in',
-            sub: 'Pick your table',
+            sub: tables.data ? `${freeTables} tables free right now` : 'Pick your table',
             photo: '/uploads/dine-in.jpg',
             colors: ['#E8503F', colors.primaryDark],
+            tint: '#FFF1EE',
+            accent: colors.primary,
             onPress: () => nav.navigate('TablePicker', { mode: 'walkin' }),
         },
         {
             icon: 'shopping-outline',
             label: 'Takeaway',
-            sub: 'Order & pick up',
+            sub: 'Order now, pick up hot',
             photo: '/uploads/takeaway.jpg',
             colors: ['#F0B44C', '#C9771B'],
+            tint: '#FFF6E6',
+            accent: '#C9771B',
             onPress: () => nav.navigate('Tabs', { screen: 'Menu' }),
         },
         {
             icon: 'calendar-star',
-            label: 'Book table',
-            sub: 'Reserve ahead',
+            label: 'Book a table',
+            sub: 'Reserve for later today',
             photo: '/uploads/book-table.jpg',
             colors: ['#5A140D', '#2A0B07'],
+            tint: '#F4EEFA',
+            accent: '#6A3FA0',
             onPress: () => nav.navigate('TablePicker', { mode: 'booking' }),
         },
     ];
@@ -252,31 +244,16 @@ export function HomeScreen() {
                 onScroll={onScroll}
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={{ paddingBottom: cartCount > 0 ? 180 : 110 }}
+                contentContainerStyle={{ paddingBottom: cartCount > 0 ? 190 : 120 }}
                 refreshControl={
-                    <RefreshControl
-                        refreshing={refreshing}
-                        onRefresh={refresh}
-                        tintColor={colors.white}
-                        progressViewOffset={insets.top + 40}
-                    />
+                    <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.white} progressViewOffset={insets.top + 40} />
                 }
             >
                 <Animated.View style={[{ height: HERO }, heroStyle]}>
                     {r?.image_url ? (
-                        <Animated.Image
-                            entering={FadeIn.duration(500)}
-                            source={{ uri: assetUri(r.image_url) }}
-                            style={StyleSheet.absoluteFill}
-                            resizeMode="cover"
-                        />
+                        <Animated.Image entering={FadeIn.duration(500)} source={{ uri: assetUri(r.image_url) }} style={StyleSheet.absoluteFill} resizeMode="cover" />
                     ) : (
-                        <LinearGradient
-                            colors={['#5A140D', colors.primaryDark, '#E0583F']}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={StyleSheet.absoluteFill}
-                        >
+                        <LinearGradient colors={['#5A140D', colors.primaryDark, '#E0583F']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill}>
                             {['noodles', 'food-variant', 'bowl-mix', 'pot-steam', 'cup', 'food-drumstick'].map((ic, i) => (
                                 <Icon
                                     key={ic}
@@ -289,136 +266,95 @@ export function HomeScreen() {
                         </LinearGradient>
                     )}
                     <LinearGradient
-                        colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)']}
-                        locations={[0, 0.35, 1]}
+                        colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.05)', 'rgba(20,6,4,0.72)']}
+                        locations={[0, 0.3, 0.55, 1]}
                         style={StyleSheet.absoluteFill}
                     />
+                    <Animated.View style={[styles.heroText, heroTextStyle]}>
+                        <View style={styles.heroChip}>
+                            <PulseDot color={open.open ? '#4ADE80' : '#F87171'} size={7} />
+                            <Txt variant="tiny" color={colors.white} style={{ fontWeight: '700', letterSpacing: 0.4 }}>
+                                {open.open ? `OPEN NOW · UNTIL ${fmtClock(r?.closing_time)}` : `CLOSED · OPENS ${fmtClock(r?.opening_time)}`}
+                            </Txt>
+                        </View>
+                        <Txt style={styles.heroTitle} numberOfLines={2}>
+                            Authentic Chinese,{'\n'}made fresh daily
+                        </Txt>
+                    </Animated.View>
                 </Animated.View>
 
-                <View style={styles.content}>
+                <View style={styles.sheet}>
                     {restaurant.isLoading ? (
-                        <View style={{ gap: 12 }}>
-                            <Skeleton height={56} r={16} />
+                        <View style={{ gap: 12, paddingTop: 16 }}>
+                            <Skeleton height={60} r={18} />
                             <Skeleton height={20} width="70%" />
-                            <Skeleton height={60} r={16} />
+                            <Skeleton height={64} r={18} />
                         </View>
                     ) : r ? (
-                        <View style={{ gap: 14 }}>
-                            <View style={styles.titleRow}>
-                                <Animated.View entering={ZoomIn.delay(80).springify().damping(14)}>
-                                    <LinearGradient colors={['#E6403A', colors.primary]} style={[styles.logo, shadow(2)]}>
-                                        <Lantern size={36} />
+                        <View style={{ gap: 16 }}>
+                            <View style={styles.idRow}>
+                                <Animated.View entering={ZoomIn.delay(80).springify().damping(14)} style={[styles.logoRing, shadow(3)]}>
+                                    <LinearGradient colors={['#E6403A', colors.primary, colors.primaryDark]} style={styles.logo}>
+                                        <Lantern size={38} />
                                     </LinearGradient>
                                 </Animated.View>
-                                <Animated.View entering={FadeInRight.delay(120).springify()} style={{ flex: 1 }}>
-                                    <Txt
-                                        numberOfLines={1}
-                                        style={{
-                                            fontFamily: fonts.bold,
-                                            fontWeight: '800',
-                                            fontSize: 27,
-                                            lineHeight: 34,
-                                            color: colors.text,
-                                        }}
-                                    >
-                                        {r.name ?? 'Chinatown'}
-                                    </Txt>
-                                </Animated.View>
-                                <Animated.View entering={ZoomIn.delay(200).springify()}>
-                                    <PressableScale haptic onPress={() => nav.navigate('RestaurantReviews')} style={[styles.ratingPill, shadow(1)]}>
-                                        <Icon name="star" size={16} color={colors.gold} />
-                                        <Txt variant="bodyMedium" style={{ fontWeight: '700' }}>
+                                <Animated.View entering={FadeInRight.delay(140).springify()} style={styles.idText}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                        <Txt numberOfLines={1} style={styles.name}>
+                                            {r.name ?? 'Chinatown'}
+                                        </Txt>
+                                        <Icon name="check-decagram" size={20} color="#2F80ED" />
+                                    </View>
+                                    <PressableScale onPress={() => nav.navigate('RestaurantReviews')} scaleTo={0.97} style={styles.ratingRow}>
+                                        <Icon name="star" size={16} color="#F5A524" />
+                                        <Txt variant="bodyMedium" style={{ fontWeight: '800' }}>
                                             {Number(r.rating ?? 0).toFixed(1)}
                                         </Txt>
-                                        <Txt variant="small">({compact(r.review_count ?? 0)})</Txt>
+                                        <Txt variant="small">({compact(r.review_count ?? 0)} reviews)</Txt>
+                                        <View style={styles.dot} />
+                                        <Txt variant="small" numberOfLines={1} style={{ flexShrink: 1 }}>
+                                            Chinese cuisine
+                                        </Txt>
                                     </PressableScale>
                                 </Animated.View>
                             </View>
 
-                            <Animated.View entering={FadeInDown.delay(160).springify()} style={styles.addressRow}>
-                                <Icon name="map-marker-outline" size={18} color={colors.textMuted} />
-                                <Txt variant="body" color={colors.textMuted} style={{ flex: 1 }} numberOfLines={1}>
-                                    {r.address}
-                                </Txt>
-                                <PressableScale haptic onPress={() => nav.navigate('Map')} hitSlop={8} style={styles.mapLink}>
-                                    <Icon name="navigation-variant-outline" size={16} color={colors.primary} />
-                                    <Txt variant="bodyMedium" color={colors.primary} style={{ fontWeight: '700' }}>
-                                        View map
-                                    </Txt>
-                                </PressableScale>
-                            </Animated.View>
-
-                            <View style={{ flexDirection: 'row', gap: 14, paddingHorizontal: 28 }}>
-                                <InfoTile
-                                    index={0}
+                            <Animated.View entering={FadeInDown.delay(180).springify().damping(15)} style={[styles.infoStrip, shadow(1)]}>
+                                <InfoCell
+                                    icon="clock-outline"
                                     title={open.open ? 'Open now' : 'Closed'}
-                                    sub={open.open ? `Until ${fmtClock(r.closing_time)}` : `Opens ${fmtClock(r.opening_time)}`}
+                                    sub={open.open ? `Till ${fmtClock(r.closing_time)}` : `Opens ${fmtClock(r.opening_time)}`}
                                     color={open.open ? colors.success : colors.danger}
                                 />
-                                <InfoTile
-                                    index={1}
-                                    title={`${tableList.length || '–'} tables`}
-                                    sub={tables.data ? `${freeTables} free now · Indoor seating` : 'Indoor seating'}
+                                <InfoCell
+                                    icon="table-chair"
+                                    title={tables.data ? `${freeTables} free` : `${tableList.length || '–'} tables`}
+                                    sub="Tables now"
+                                    color={colors.primary}
                                     onPress={() => nav.navigate('TablePicker', { mode: 'walkin' })}
                                 />
-                            </View>
+                                <InfoCell icon="map-marker-radius-outline" title="Directions" sub="View map" color="#2F80ED" onPress={() => nav.navigate('Map')} last />
+                            </Animated.View>
                         </View>
                     ) : null}
 
-                    <View style={{ flexDirection: 'row', gap: 10 }}>
-                        {quick.map((q, i) => (
-                            <QuickTile key={q.label} item={q} index={i} />
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.offerRow} style={styles.bleed}>
+                        {offers.map((o, i) => (
+                            <OfferCard key={o.label} item={o} index={i} />
                         ))}
-                    </View>
-
-                    {r?.description ? (
-                        <Animated.View entering={FadeInDown.delay(300).springify()} style={{ gap: 6 }}>
-                            <Txt variant="h3">About</Txt>
-                            <Txt variant="body" color={colors.textMuted}>
-                                {r.description}
-                            </Txt>
-                        </Animated.View>
-                    ) : null}
-
-                    <View>
-                        <SectionTitle title="Popular dishes" action="Full menu" onAction={() => nav.navigate('Tabs', { screen: 'Menu' })} />
-                        {popular.isLoading ? (
-                            <View style={styles.grid}>
-                                {[0, 1, 2, 3, 4, 5].map((i) => (
-                                    <Skeleton key={i} width={tileSize} height={tileSize + 40} r={16} />
-                                ))}
-                            </View>
-                        ) : popular.isError ? (
-                            <EmptyState tone="error" title="Menu didn't load" action="Retry" onAction={() => popular.refetch()} />
-                        ) : (
-                            <View style={styles.grid}>
-                                {dishes.map((item, i) => (
-                                    <PopularDish
-                                        key={item.id}
-                                        item={item}
-                                        index={i}
-                                        size={tileSize}
-                                        onPress={() => nav.navigate('ItemDetail', { id: item.id })}
-                                    />
-                                ))}
-                            </View>
-                        )}
-                    </View>
+                    </ScrollView>
 
                     {activeOrder ? (
                         <Appear index={1}>
-                            <PressableScale
-                                onPress={() => nav.navigate('OrderTracking', { id: activeOrder.id })}
-                                style={[styles.liveOrder, shadow(2)]}
-                            >
+                            <PressableScale onPress={() => nav.navigate('OrderTracking', { id: activeOrder.id })} style={[styles.liveOrder, shadow(2)]}>
                                 <LinearGradient colors={['#4A1A12', '#2A100C']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
                                 <View style={styles.liveIcon}>
-                                    <Icon name={orderStatus[activeOrder.status]?.icon ?? 'receipt'} size={24} color={colors.gold} />
+                                    <Icon name={orderStatus[activeOrder.status]?.icon ?? 'receipt'} size={24} color={colors.onRedGold} />
                                 </View>
                                 <View style={{ flex: 1 }}>
                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                        <PulseDot color={colors.gold} size={7} />
-                                        <Txt variant="tiny" color={colors.gold}>
+                                        <PulseDot color={colors.onRedGold} size={7} />
+                                        <Txt variant="tiny" color={colors.onRedGold}>
                                             LIVE ORDER #{activeOrder.orderNumber}
                                         </Txt>
                                     </View>
@@ -436,118 +372,142 @@ export function HomeScreen() {
 
                     {toReview ? (
                         <Appear index={2}>
-                            <Card
-                                onPress={() => nav.navigate('RateOrder', { orderId: toReview.orderId })}
-                                style={{
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    gap: 12,
-                                    backgroundColor: colors.goldSoft,
-                                    borderColor: 'rgba(216,178,110,0.3)',
-                                }}
-                            >
-                                <Icon name="star-face" size={32} color={colors.gold} />
-                                <View style={{ flex: 1 }}>
-                                    <Txt variant="bodyMedium">How was order #{toReview.orderNumber}?</Txt>
-                                    <Txt variant="small">Rate the food & service, it takes 20 seconds.</Txt>
+                            <PressableScale onPress={() => nav.navigate('RateOrder', { orderId: toReview.orderId })} style={[styles.reviewNudge, shadow(1)]}>
+                                <View style={styles.nudgeIcon}>
+                                    <Icon name="star-face" size={24} color="#F5A524" />
                                 </View>
-                                <Icon name="chevron-right" size={22} color={colors.gold} />
-                            </Card>
+                                <View style={{ flex: 1 }}>
+                                    <Txt variant="bodyMedium" style={{ fontWeight: '700' }}>
+                                        How was order #{toReview.orderNumber}?
+                                    </Txt>
+                                    <Txt variant="small">Rate the food & service in 20 seconds.</Txt>
+                                </View>
+                                <Icon name="chevron-right" size={22} color={colors.textMuted} />
+                            </PressableScale>
                         </Appear>
                     ) : null}
 
-                    <View>
-                        <SectionTitle title="Explore the menu" action="See all" onAction={() => nav.navigate('Tabs', { screen: 'Menu' })} />
-                        {categories.isLoading ? (
-                            <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <View style={{ gap: 12 }}>
+                        <View style={styles.sectionHead}>
+                            <Txt style={styles.section}>Our menu</Txt>
+                            <PressableScale onPress={() => nav.navigate('Tabs', { screen: 'Menu' })} hitSlop={8} style={styles.seeAll}>
+                                <Txt variant="smallMedium" color={colors.primary} style={{ fontWeight: '800' }}>
+                                    See all
+                                </Txt>
+                                <Icon name="chevron-right" size={16} color={colors.primary} />
+                            </PressableScale>
+                        </View>
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.bleed, styles.tabsWrap]} contentContainerStyle={styles.tabs}>
+                            {categories.isLoading
+                                ? [0, 1, 2, 3].map((i) => <Skeleton key={i} width={78} height={22} r={8} />)
+                                : tabs.map((t) => <Tab key={t.id} label={t.name} active={tab === t.id} onPress={() => setTab(t.id)} />)}
+                        </ScrollView>
+
+                        {current.isLoading ? (
+                            <View style={styles.grid}>
                                 {[0, 1, 2, 3].map((i) => (
-                                    <Skeleton key={i} width={92} height={116} r={20} />
+                                    <Skeleton key={i} width={cardW} height={cardW * 0.78 + 96} r={22} />
                                 ))}
                             </View>
+                        ) : current.isError ? (
+                            <EmptyState tone="error" title="Menu didn't load" action="Retry" onAction={() => current.refetch()} />
+                        ) : dishes.length === 0 ? (
+                            <EmptyState icon="food-off-outline" title={`No ${tabName.toLowerCase()} yet`} message="Check back soon." />
                         ) : (
-                            <FlatList
-                                horizontal
-                                data={categories.data ?? []}
-                                keyExtractor={(c) => c.id}
-                                showsHorizontalScrollIndicator={false}
-                                contentContainerStyle={{ gap: 10 }}
-                                renderItem={({ item, index }) => (
-                                    <CategoryTile
+                            <View style={styles.grid} key={tab}>
+                                {dishes.map((item, i) => (
+                                    <DishCard
+                                        key={item.id}
                                         item={item}
-                                        index={index}
-                                        onPress={() => nav.navigate('Tabs', { screen: 'Menu', params: { categoryId: item.id } })}
+                                        index={i}
+                                        width={cardW}
+                                        qty={qtyOf(item.id)}
+                                        onPress={() => nav.navigate('ItemDetail', { id: item.id })}
+                                        onAdd={() => add.mutate({ menuItemId: item.id, quantity: 1, name: item.name })}
+                                        onChangeQty={(q) => changeQty(item.id, q)}
                                     />
-                                )}
-                            />
+                                ))}
+                            </View>
                         )}
+
+                        {dishes.length > 0 ? (
+                            <PressableScale
+                                haptic
+                                onPress={() => nav.navigate('Tabs', { screen: 'Menu', params: tab === POPULAR ? undefined : { categoryId: tab } })}
+                                style={styles.moreBtn}
+                            >
+                                <Txt variant="bodyMedium" color={colors.primary} style={{ fontWeight: '800' }}>
+                                    {tab === POPULAR ? 'Explore the full menu' : `See all ${tabName}`}
+                                </Txt>
+                                <Icon name="arrow-right" size={18} color={colors.primary} />
+                            </PressableScale>
+                        ) : null}
                     </View>
 
-                    <View>
-                        <SectionTitle title="What guests say" action="All reviews" onAction={() => nav.navigate('RestaurantReviews')} />
-                        <FlatList
-                            horizontal
-                            data={reviews.data?.items ?? []}
-                            keyExtractor={(i) => i.id}
-                            showsHorizontalScrollIndicator={false}
-                            contentContainerStyle={{ gap: 12, paddingBottom: 6 }}
-                            renderItem={({ item, index }) => (
-                                <Animated.View entering={FadeInRight.delay(index * 70).springify()}>
-                                    <Card style={{ width: 260, gap: 6 }}>
-                                        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                                            <Txt variant="bodyMedium">{item.reviewer}</Txt>
-                                            <Txt variant="tiny">{ago(item.createdAt)}</Txt>
+                    {(reviews.data?.items ?? []).length ? (
+                        <View style={{ gap: 12 }}>
+                            <View style={styles.sectionHead}>
+                                <Txt style={styles.section}>What guests say</Txt>
+                                <PressableScale onPress={() => nav.navigate('RestaurantReviews')} hitSlop={8} style={styles.seeAll}>
+                                    <Txt variant="smallMedium" color={colors.primary} style={{ fontWeight: '800' }}>
+                                        All reviews
+                                    </Txt>
+                                    <Icon name="chevron-right" size={16} color={colors.primary} />
+                                </PressableScale>
+                            </View>
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bleed} contentContainerStyle={styles.reviewRow}>
+                                {(reviews.data?.items ?? []).map((item, index) => (
+                                    <Animated.View key={item.id} entering={FadeInRight.delay(index * 70).springify()}>
+                                        <View style={[styles.reviewCard, shadow(1)]}>
+                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                                                <View style={styles.avatar}>
+                                                    <Txt variant="bodyMedium" color={colors.primary} style={{ fontWeight: '800' }}>
+                                                        {String(item.reviewer ?? '?').slice(0, 1).toUpperCase()}
+                                                    </Txt>
+                                                </View>
+                                                <View style={{ flex: 1 }}>
+                                                    <Txt variant="bodyMedium" style={{ fontWeight: '700' }} numberOfLines={1}>
+                                                        {item.reviewer}
+                                                    </Txt>
+                                                    <Txt variant="tiny">
+                                                        {ago(item.createdAt)} · {item.orderType === 'takeaway' ? 'Takeaway' : 'Dine-in'}
+                                                    </Txt>
+                                                </View>
+                                            </View>
+                                            <Stars value={item.rating} size={14} />
+                                            <Txt variant="small" color={colors.text} numberOfLines={3}>
+                                                {item.comment}
+                                            </Txt>
                                         </View>
-                                        <Stars value={item.rating} size={14} />
-                                        <Txt variant="small" color={colors.text} numberOfLines={3}>
-                                            {item.comment}
-                                        </Txt>
-                                        <Pill
-                                            label={item.orderType === 'takeaway' ? 'Takeaway' : 'Dine-in'}
-                                            fg={colors.textMuted}
-                                            bg={colors.surfaceAlt}
-                                        />
-                                    </Card>
-                                </Animated.View>
-                            )}
-                        />
-                    </View>
+                                    </Animated.View>
+                                ))}
+                            </ScrollView>
+                        </View>
+                    ) : null}
                 </View>
             </Animated.ScrollView>
 
-            <View style={[styles.topBar, { paddingTop: insets.top + 6 }]}>
-                <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }, shadow(1), barStyle]} />
+            <View style={[styles.topBar, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+                <Animated.View style={[StyleSheet.absoluteFill, styles.topBarBg, shadow(1), barStyle]} />
                 <Animated.View style={[{ flex: 1 }, barStyle]}>
-                    <Txt variant="h3">{r?.name ?? 'Chinatown'}</Txt>
+                    <Txt variant="h3" numberOfLines={1} style={{ fontWeight: '800' }}>
+                        {r?.name ?? 'Chinatown'}
+                    </Txt>
                 </Animated.View>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
-                    <View>
-                        <Animated.View style={[StyleSheet.absoluteFill, styles.glassBtn, glassStyle]} />
-                        <IconButton
-                            icon="magnify"
-                            bg="transparent"
-                            onPress={() => nav.navigate('Tabs', { screen: 'Menu', params: { focusSearch: true } })}
-                        />
-                    </View>
-                    <View>
-                        <Animated.View style={[StyleSheet.absoluteFill, styles.glassBtn, glassStyle]} />
-                        <IconButton
-                            icon="bell-outline"
-                            bg="transparent"
-                            badge={unread.data?.unread}
-                            onPress={() => nav.navigate('Notifications')}
-                        />
-                    </View>
+                    <GlassButton icon="magnify" onPress={() => nav.navigate('Tabs', { screen: 'Menu', params: { focusSearch: true } })} />
+                    <GlassButton icon="bell-outline" badge={unread.data?.unread} onPress={() => nav.navigate('Notifications')} />
                 </View>
             </View>
 
             {r ? (
-                <Animated.View entering={ZoomIn.delay(500).springify().damping(13)} style={[styles.fabWrap, fabStyle]}>
+                <Animated.View entering={ZoomIn.delay(600).springify().damping(13)} style={[styles.fabWrap, fabStyle]}>
                     <PressableScale haptic onPress={() => nav.navigate('RestaurantReviews')} style={[styles.fab, shadow(3)]}>
                         <View style={styles.fabIcon}>
-                            <Icon name="message-star-outline" size={20} color={colors.gold} />
+                            <Icon name="message-star-outline" size={20} color={colors.white} />
                         </View>
                         <View>
-                            <Txt variant="bodyMedium" style={{ fontWeight: '700' }}>
+                            <Txt variant="bodyMedium" style={{ fontWeight: '800' }}>
                                 See reviews
                             </Txt>
                             <Txt variant="tiny">
@@ -564,91 +524,127 @@ export function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-    content: {
-        marginTop: -22,
-        backgroundColor: colors.bg,
-        borderTopLeftRadius: 24,
-        borderTopRightRadius: 24,
-        padding: 20,
-        paddingTop: 0,
-        gap: 24,
-    },
-    titleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12, marginTop: -26 },
-    logo: {
-        width: 56,
-        height: 56,
-        borderRadius: 16,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 3,
-        borderColor: colors.bg,
-    },
-    ratingPill: {
+    center: { alignItems: 'center', justifyContent: 'center' },
+    heroText: { position: 'absolute', left: 20, right: 20, bottom: 46, gap: 8 },
+    heroChip: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
-        backgroundColor: colors.surface,
-        paddingHorizontal: 12,
-        height: 36,
+        gap: 6,
+        alignSelf: 'flex-start',
+        backgroundColor: 'rgba(20,6,4,0.55)',
         borderRadius: radius.pill,
-        marginBottom: 6,
-    },
-    addressRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    mapLink: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-    infoTile: {
-        backgroundColor: colors.surface,
-        borderRadius: radius.lg,
-        paddingVertical: 12,
         paddingHorizontal: 10,
-        alignItems: 'center',
-        gap: 2,
+        paddingVertical: 5,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.18)',
     },
-    quick: {
-        height: 128,
+    heroTitle: {
+        fontFamily: fonts.display,
+        fontSize: 27,
+        lineHeight: 33,
+        fontWeight: '800',
+        color: colors.white,
+        textShadowColor: 'rgba(0,0,0,0.35)',
+        textShadowOffset: { width: 0, height: 2 },
+        textShadowRadius: 8,
+    },
+    sheet: {
+        marginTop: -28,
+        backgroundColor: colors.bg,
+        borderTopLeftRadius: 30,
+        borderTopRightRadius: 30,
+        paddingHorizontal: 20,
+        gap: 22,
+    },
+    idRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
+    logoRing: { marginTop: -34, borderRadius: 26, backgroundColor: colors.bg, padding: 4 },
+    logo: { width: 70, height: 70, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+    idText: { flex: 1, gap: 2, paddingTop: 10 },
+    name: { fontFamily: fonts.bold, fontWeight: '800', fontSize: 24, lineHeight: 30, color: colors.text, flexShrink: 1 },
+    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    dot: { width: 3, height: 3, borderRadius: 2, backgroundColor: colors.textFaint, marginHorizontal: 3 },
+    infoStrip: {
+        flexDirection: 'row',
+        backgroundColor: colors.surface,
+        borderRadius: radius.xl,
+        paddingVertical: 12,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    infoCell: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 10 },
+    infoDivider: { borderRightWidth: 1, borderRightColor: colors.border },
+    infoIcon: { width: 32, height: 32, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+    bleed: { marginHorizontal: -20 },
+    offerRow: { paddingHorizontal: 20, gap: 12, paddingVertical: 4 },
+    offer: {
+        width: 252,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        padding: 10,
+        borderRadius: radius.xl,
+        borderWidth: 1,
+        borderColor: 'rgba(110,50,30,0.08)',
+    },
+    offerThumb: { width: 58, height: 58, borderRadius: 16, overflow: 'hidden', backgroundColor: colors.surfaceAlt },
+    offerGo: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+    liveOrder: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        padding: 14,
         borderRadius: radius.xl,
         overflow: 'hidden',
-        padding: 10,
-        justifyContent: 'space-between',
-        backgroundColor: colors.surfaceAlt,
-        borderWidth: 1,
-        borderColor: 'rgba(216,178,110,0.25)',
     },
-    quickBadge: {
-        width: 30,
-        height: 30,
-        borderRadius: 10,
-        backgroundColor: 'rgba(255,255,255,0.92)',
-        borderWidth: 1,
-        borderColor: 'rgba(194,144,56,0.5)',
+    liveIcon: {
+        width: 48,
+        height: 48,
+        borderRadius: 16,
+        backgroundColor: 'rgba(246,213,142,0.14)',
         alignItems: 'center',
         justifyContent: 'center',
     },
-    quickWatermark: { position: 'absolute', right: -8, top: 18 },
-    grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GRID_GAP, rowGap: 16 },
-    dishImg: { borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
-    dishRating: {
-        position: 'absolute',
-        top: 6,
-        left: 6,
+    reviewNudge: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 2,
-        backgroundColor: 'rgba(0,0,0,0.55)',
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-        borderRadius: radius.pill,
+        gap: 12,
+        padding: 12,
+        borderRadius: radius.xl,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.border,
     },
-    cat: { width: 92, alignItems: 'center', gap: 8 },
-    catPhoto: {
-        width: 84,
-        height: 84,
-        borderRadius: 42,
-        overflow: 'hidden',
-        backgroundColor: colors.surfaceAlt,
-        borderWidth: 2,
-        borderColor: 'rgba(216,178,110,0.55)',
+    nudgeIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#FFF4DE', alignItems: 'center', justifyContent: 'center' },
+    sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    section: { fontFamily: fonts.bold, fontWeight: '800', fontSize: 20, lineHeight: 26, color: colors.text },
+    seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+    tabsWrap: { borderBottomWidth: 1, borderBottomColor: colors.border },
+    tabs: { paddingHorizontal: 20, gap: 22 },
+    tab: { paddingTop: 4, paddingBottom: 10, alignItems: 'center' },
+    tabBar: { position: 'absolute', left: 0, right: 0, bottom: -1, height: 3, borderRadius: 2, backgroundColor: colors.primary },
+    grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: GAP },
+    moreBtn: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        height: 48,
+        borderRadius: radius.lg,
+        backgroundColor: colors.primarySoft,
+        borderWidth: 1,
+        borderColor: 'rgba(200,32,42,0.15)',
     },
-    catCenter: { alignItems: 'center', justifyContent: 'center' },
+    reviewRow: { paddingHorizontal: 20, gap: 12, paddingBottom: 6 },
+    reviewCard: {
+        width: 270,
+        gap: 8,
+        padding: 14,
+        borderRadius: radius.xl,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.border,
+    },
+    avatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
     topBar: {
         position: 'absolute',
         top: 0,
@@ -658,44 +654,49 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         paddingHorizontal: 16,
         paddingBottom: 10,
+        gap: 10,
     },
-    glassBtn: { borderRadius: 13, backgroundColor: 'rgba(255,255,255,0.94)' },
-    liveOrder: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        padding: 14,
-        borderRadius: radius.xl,
-        overflow: 'hidden',
-        borderWidth: 1,
-        borderColor: 'rgba(216,178,110,0.35)',
-    },
-    liveIcon: {
-        width: 48,
-        height: 48,
-        borderRadius: 16,
-        backgroundColor: 'rgba(230,169,58,0.15)',
+    topBarBg: { backgroundColor: colors.bg },
+    glass: {
+        width: 42,
+        height: 42,
+        borderRadius: 21,
+        backgroundColor: 'rgba(255,255,255,0.94)',
         alignItems: 'center',
         justifyContent: 'center',
+    },
+    glassBadge: {
+        position: 'absolute',
+        top: 4,
+        right: 4,
+        minWidth: 16,
+        height: 16,
+        borderRadius: 8,
+        paddingHorizontal: 3,
+        backgroundColor: colors.primary,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1.5,
+        borderColor: colors.white,
     },
     fabWrap: { position: 'absolute', right: 16 },
     fab: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 10,
-        backgroundColor: colors.surfaceHigh,
+        backgroundColor: colors.surface,
         paddingLeft: 8,
         paddingRight: 18,
         height: 56,
-        borderRadius: radius.xl,
+        borderRadius: 28,
         borderWidth: 1,
-        borderColor: 'rgba(216,178,110,0.4)',
+        borderColor: colors.border,
     },
     fabIcon: {
         width: 40,
         height: 40,
-        borderRadius: 14,
-        backgroundColor: colors.goldSoft,
+        borderRadius: 20,
+        backgroundColor: colors.primary,
         alignItems: 'center',
         justifyContent: 'center',
     },
